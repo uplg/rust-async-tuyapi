@@ -120,7 +120,10 @@ impl TuyaDevice {
         };
 
         // Tuya protocol v3.4/v3.5 requires session key negotiation
-        if matches!(self.version, TuyaVersion::ThreeFour | TuyaVersion::ThreeFive) {
+        if matches!(
+            self.version,
+            TuyaVersion::ThreeFour | TuyaVersion::ThreeFive
+        ) {
             // Generate random 16-byte nonce for session key negotiation
             let local_nonce: [u8; 16] = rand::rng().random();
             let local_key = self.key.clone().ok_or(ErrorKind::MissingKey)?;
@@ -202,8 +205,13 @@ impl TuyaDevice {
 
                     block.to_vec()
                 }
-                TuyaVersion::ThreeFive => connection.mp.cipher.encrypt_gcm_with_iv(&nonce_xor, &local_nonce)?,
-                TuyaVersion::ThreeOne | TuyaVersion::ThreeThree => unreachable!("session negotiation only applies to 3.4/3.5"),
+                TuyaVersion::ThreeFive => connection
+                    .mp
+                    .cipher
+                    .encrypt_gcm_with_iv(&nonce_xor, &local_nonce)?,
+                TuyaVersion::ThreeOne | TuyaVersion::ThreeThree => {
+                    unreachable!("session negotiation only applies to 3.4/3.5")
+                }
             };
 
             // Session key is valid, now send SessKeyNegFinish to complete the handshake
@@ -306,11 +314,13 @@ impl TuyaDevice {
                 dp_id: None,
                 dps: Some(dps),
             }),
-            TuyaVersion::ThreeFour | TuyaVersion::ThreeFive => Payload::ControlNewStruct(ControlNewPayload {
-                protocol: 5,
-                t: current_time,
-                data: ControlNewPayloadData { dps },
-            }),
+            TuyaVersion::ThreeFour | TuyaVersion::ThreeFive => {
+                Payload::ControlNewStruct(ControlNewPayload {
+                    protocol: 5,
+                    t: current_time,
+                    data: ControlNewPayloadData { dps },
+                })
+            }
         };
         let mes = Message::new(payload, command);
         connection.send(&mes).await?;
