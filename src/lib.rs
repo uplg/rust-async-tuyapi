@@ -47,7 +47,6 @@ pub mod error;
 pub mod mesparse;
 pub mod tuyadevice;
 
-extern crate num;
 extern crate num_derive;
 #[macro_use]
 extern crate lazy_static;
