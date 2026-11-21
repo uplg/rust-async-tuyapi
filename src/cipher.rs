@@ -111,6 +111,17 @@ impl TuyaCipher {
         digest[4..16].to_vec()
     }
 
+    /// Encrypts a single block with AES-128 under the key, without mode nor padding: the v3.4
+    /// session key is the device key's encryption of both nonces XORed.
+    pub fn encrypt_block(&self, block: [u8; 16]) -> Result<[u8; 16]> {
+        use aes::cipher::{BlockEncrypt, KeyInit};
+
+        let cipher = aes::Aes128::new_from_slice(&self.key)?;
+        let mut block = block.into();
+        cipher.encrypt_block(&mut block);
+        Ok(block.into())
+    }
+
     pub fn hmac(&self, payload: &[u8]) -> Result<Vec<u8>> {
         let mut mac = <HmacSha256 as Mac>::new_from_slice(&self.key)?;
         mac.update(payload);
@@ -248,6 +259,7 @@ impl TuyaCipher {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use hex::FromHex;
     #[test]
     fn maybe_strip_header_with_correct_header() {
         let cipher = TuyaCipher::create(b"bbe88b3f4106d354", TuyaVersion::ThreeOne);
@@ -331,6 +343,75 @@ mod tests {
 
         let decrypted = cipher.decrypt(message).unwrap();
         assert_eq!(&expected, &decrypted);
+    }
+
+    // FIPS-197, appendix C.1.
+    #[test]
+    fn encrypt_block_matches_fips_197() {
+        let key = hex::decode("000102030405060708090a0b0c0d0e0f").unwrap();
+        let cipher = TuyaCipher::create(&key, TuyaVersion::ThreeFour);
+        let block = <[u8; 16]>::from_hex("00112233445566778899aabbccddeeff").unwrap();
+        let expected = hex::decode("69c4e0d86a7b0430d8cdb78070b4c55a").unwrap();
+        assert_eq!(cipher.encrypt_block(block).unwrap().to_vec(), expected);
+    }
+
+    // RFC 4231, test case 2: a key shorter than the block.
+    #[test]
+    fn hmac_matches_rfc_4231() {
+        let cipher = TuyaCipher::create(b"Jefe", TuyaVersion::ThreeFour);
+        let expected =
+            hex::decode("5bdcc146bf60754e6a042426089575c75a003f089d2739839dec58b964ec3843")
+                .unwrap();
+        assert_eq!(
+            cipher.hmac(b"what do ya want for nothing?").unwrap(),
+            expected
+        );
+    }
+
+    // The GCM specification (McGrew and Viega), test case 4: AES-128 with associated data.
+    const GCM_KEY: &str = "feffe9928665731c6d6a8f9467308308";
+    const GCM_IV: &str = "cafebabefacedbaddecaf888";
+    const GCM_AAD: &str = "feedfacedeadbeeffeedfacedeadbeefabaddad2";
+    const GCM_PLAINTEXT: &str = "d9313225f88406e5a55909c5aff5269a86a7a9531534f7da2e4c303d8a318a721c3c0c95956809532fcf0e2449a6b525b16aedf5aa0de657ba637b39";
+    const GCM_CIPHERTEXT: &str = "42831ec2217774244b7221b784d0d49ce3aa212f2c02a4e035c17e2329aca12e21d514b25466931c7d8f6a5aac84aa051ba30b396a0aac973d58e091";
+    const GCM_TAG: &str = "5bc94fbc3221a5db94fae95ae7121a47";
+
+    #[test]
+    fn gcm_encryption_matches_the_specification() {
+        let cipher = TuyaCipher::create(&hex::decode(GCM_KEY).unwrap(), TuyaVersion::ThreeFive);
+        let iv = hex::decode(GCM_IV).unwrap();
+        let plaintext = hex::decode(GCM_PLAINTEXT).unwrap();
+
+        let packet = cipher
+            .encrypt_gcm_with_aad_and_iv(&plaintext, &hex::decode(GCM_AAD).unwrap(), &iv)
+            .unwrap();
+        let expected = [GCM_IV, GCM_CIPHERTEXT, GCM_TAG].concat();
+        assert_eq!(hex::encode(packet), expected);
+
+        let ciphertext = cipher.encrypt_gcm_with_iv(&plaintext, &iv).unwrap();
+        assert_eq!(ciphertext.len(), plaintext.len());
+    }
+
+    #[test]
+    fn gcm_decryption_authenticates_the_header() {
+        let cipher = TuyaCipher::create(&hex::decode(GCM_KEY).unwrap(), TuyaVersion::ThreeFive);
+        let header = [0x5a; 14];
+        let iv = hex::decode(GCM_IV).unwrap();
+        let plaintext = hex::decode(GCM_PLAINTEXT).unwrap();
+        let encrypted = cipher
+            .encrypt_gcm_with_aad_and_iv(&plaintext, &header, &iv)
+            .unwrap();
+        let mut packet = header.to_vec();
+        packet.extend_from_slice(&encrypted);
+
+        assert_eq!(cipher.decrypt_gcm_message(&packet).unwrap(), plaintext);
+
+        packet[0] ^= 1;
+        assert!(cipher.decrypt_gcm_message(&packet).is_err());
+        packet[0] ^= 1;
+        let last = packet.len() - 1;
+        packet[last] ^= 1;
+        assert!(cipher.decrypt_gcm_message(&packet).is_err());
     }
 
     #[test]

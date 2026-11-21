@@ -8,8 +8,6 @@
 use crate::error::ErrorKind;
 use crate::mesparse::{CommandType, Message, MessageParser, TuyaVersion};
 use crate::{ControlNewPayload, ControlNewPayloadData, Payload, PayloadStruct, Result};
-use aes::cipher::{Block, BlockEncrypt, Key, KeyInit};
-use aes::Aes128;
 use log::{debug, info};
 use rand::RngExt;
 use std::convert::TryInto;
@@ -180,19 +178,11 @@ impl TuyaDevice {
 
             let session_key = match self.version {
                 TuyaVersion::ThreeFour => {
-                    let key_bytes: [u8; 16] = local_key
-                        .as_bytes()
-                        .try_into()
-                        .map_err(|_| ErrorKind::KeyLength(local_key.len()))?;
-                    let key: Key<Aes128> = key_bytes.into();
-                    let cipher = Aes128::new(&key);
-
-                    let block_bytes: [u8; 16] = nonce_xor
+                    let block: [u8; 16] = nonce_xor
                         .as_slice()
                         .try_into()
                         .map_err(|_| ErrorKind::InvalidRemoteKey)?;
-                    let mut block: Block<Aes128> = block_bytes.into();
-                    cipher.encrypt_block(&mut block);
+                    let block = connection.mp.cipher.encrypt_block(block)?;
 
                     debug!("session key: {}", hex::encode(block));
 
