@@ -50,7 +50,7 @@ impl TuyaConnection {
         info!(
             "Writing message to {} ({}):\n",
             self.tcp_write_half.peer_addr()?,
-            &mes
+            mes
         );
         let mut mes = (*mes).clone();
         if mes.seq_nr.is_none() {
@@ -139,7 +139,7 @@ impl TuyaDevice {
                 "Writing SessKeyNegStart msg to {} ({}):\n{}",
                 self.addr,
                 connection.seq_id.current(),
-                &start_negotiation_msg
+                start_negotiation_msg
             );
             connection
                 .tcp_write_half
@@ -228,7 +228,7 @@ impl TuyaDevice {
                 "Writing SessKeyNegFinish msg to {} ({}):\n{}",
                 self.addr,
                 connection.seq_id.current(),
-                &session_negotiation_finish_msg
+                session_negotiation_finish_msg
             );
             connection
                 .tcp_write_half
