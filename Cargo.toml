@@ -11,13 +11,13 @@ keywords = ["tuya", "smarthome", "smartlife"]
 # See more keys and their definitions at https://doc.rust-lang.org/cargo/reference/manifest.html
 
 [dependencies]
-base64 = "0.22"
+base64 = "0.23"
 hex = "0.4"
 lazy_static = "1.5"
 log = "0.4"
 md5 = "0.8"
 nom = "8.0"
-num-derive = "0.4"
+num-derive = "0.5"
 num-traits = "0.2"
 aes = "0.9.4"
 serde = { version = "1.0", features = ["derive"] }
