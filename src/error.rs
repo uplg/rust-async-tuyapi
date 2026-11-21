@@ -1,5 +1,5 @@
 use aes::cipher::InvalidLength;
-use cipher::block_padding::UnpadError;
+use cipher::block_padding::Error as UnpadError;
 use std::io;
 use std::str::Utf8Error;
 use thiserror::Error;

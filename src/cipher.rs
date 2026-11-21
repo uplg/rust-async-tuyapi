@@ -1,7 +1,7 @@
 use aes::cipher::block_padding::Pkcs7;
 use aes_gcm::{
-    aead::{consts::U12, AeadInPlace},
-    Aes128Gcm, KeyInit as AeadKeyInit, Nonce, Tag,
+    aead::{consts::U12, AeadInOut},
+    Aes128Gcm, KeyInit, Nonce, Tag,
 };
 use base64::Engine;
 use hmac::{Hmac, Mac};
@@ -50,14 +50,14 @@ impl TuyaCipher {
     }
 
     pub fn encrypt(&self, data: &[u8]) -> Result<Vec<u8>> {
-        use aes::cipher::{BlockEncryptMut, KeyInit};
+        use aes::cipher::BlockModeEncrypt;
 
         if self.version == TuyaVersion::ThreeFive {
             return self.encrypt_gcm_with_random_iv(data, None);
         }
 
-        let ct = Aes128EcbEnc::new_from_slice(self.key.as_slice())?
-            .encrypt_padded_vec_mut::<Pkcs7>(data);
+        let ct =
+            Aes128EcbEnc::new_from_slice(self.key.as_slice())?.encrypt_padded_vec::<Pkcs7>(data);
 
         match self.version {
             TuyaVersion::ThreeOne => Ok(base64::engine::general_purpose::STANDARD
@@ -71,7 +71,7 @@ impl TuyaCipher {
     }
 
     pub fn decrypt(&self, data: &[u8]) -> Result<Vec<u8>> {
-        use aes::cipher::{BlockDecryptMut, KeyInit};
+        use aes::cipher::BlockModeDecrypt;
 
         if self.version == TuyaVersion::ThreeFive {
             return self.decrypt_gcm_packet(data);
@@ -89,7 +89,7 @@ impl TuyaCipher {
         };
 
         let pt = Aes128EcbDec::new_from_slice(self.key.as_slice())?
-            .decrypt_padded_vec_mut::<Pkcs7>(&data)?;
+            .decrypt_padded_vec::<Pkcs7>(&data)?;
 
         Ok(pt.to_vec())
     }
@@ -114,7 +114,7 @@ impl TuyaCipher {
     /// Encrypts a single block with AES-128 under the key, without mode nor padding: the v3.4
     /// session key is the device key's encryption of both nonces XORed.
     pub fn encrypt_block(&self, block: [u8; 16]) -> Result<[u8; 16]> {
-        use aes::cipher::{BlockEncrypt, KeyInit};
+        use aes::cipher::BlockCipherEncrypt;
 
         let cipher = aes::Aes128::new_from_slice(&self.key)?;
         let mut block = block.into();
@@ -123,7 +123,7 @@ impl TuyaCipher {
     }
 
     pub fn hmac(&self, payload: &[u8]) -> Result<Vec<u8>> {
-        let mut mac = <HmacSha256 as Mac>::new_from_slice(&self.key)?;
+        let mut mac = <HmacSha256 as KeyInit>::new_from_slice(&self.key)?;
         mac.update(payload);
         let result = mac.finalize();
         Ok(result.into_bytes().to_vec())
@@ -134,7 +134,7 @@ impl TuyaCipher {
         let nonce = Self::nonce_from_iv(iv)?;
         let mut buffer = data.to_vec();
         let _tag = cipher
-            .encrypt_in_place_detached(&nonce, b"", &mut buffer)
+            .encrypt_inout_detached(&nonce, b"", buffer.as_mut_slice().into())
             .map_err(|_| ErrorKind::CipherError("aes-gcm encryption failed"))?;
         Ok(buffer)
     }
@@ -154,7 +154,7 @@ impl TuyaCipher {
         let nonce = Self::nonce_from_iv(iv)?;
         let mut buffer = data.to_vec();
         let tag = cipher
-            .encrypt_in_place_detached(&nonce, aad, &mut buffer)
+            .encrypt_inout_detached(&nonce, aad, buffer.as_mut_slice().into())
             .map_err(|_| ErrorKind::CipherError("aes-gcm packet encryption failed"))?;
 
         let mut encrypted = Vec::with_capacity(iv.len() + buffer.len() + tag.len());
@@ -190,7 +190,7 @@ impl TuyaCipher {
             .map_err(|_| ErrorKind::CipherError("invalid aes-gcm tag length"))?;
         let tag: Tag = tag_bytes.into();
         cipher
-            .decrypt_in_place_detached(&nonce, header, &mut ciphertext, &tag)
+            .decrypt_inout_detached(&nonce, header, ciphertext.as_mut_slice().into(), &tag)
             .map_err(|_| ErrorKind::CipherError("aes-gcm packet decryption failed"))?;
 
         Ok(ciphertext)
